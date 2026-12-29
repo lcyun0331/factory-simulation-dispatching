@@ -1,95 +1,21 @@
 // 격자 배경의 배치도
-import { cellsBetween, travelTime } from "../factory.js";
-import { $, formatTime, s, utilizationColor } from "./dom.js";
+import { travelTime, cellsBetween } from "../factory.js";
+import { $, formatTime, h, s, utilizationColor } from "./dom.js";
+import { CELL, COLS, ROWS, legsOf, planRoutes, typeColor } from "./routes.js";
 
-export const COLS = 16;
-export const ROWS = 10;
-const CELL = 56;
-const center = (value) => value * CELL + CELL / 2;
-
-// 제품이 오가는 기계 쌍과 횟수. 방향은 합친다.
-function findRoutes(factory) {
-  const routes = new Map();
-  for (const order of factory.orders) {
-    const steps = factory.types.find((item) => item.id === order.typeId)?.steps ?? [];
-    const trips = order.quantity > 0 ? order.quantity : 0;
-    for (let i = 1; i < steps.length; i += 1) {
-      const pair = [steps[i - 1].machineId, steps[i].machineId].sort((a, b) => a - b);
-      if (pair[0] === pair[1] || trips === 0) continue;
-      const key = pair.join("-");
-      const route = routes.get(key) ?? { pair, trips: 0 };
-      route.trips += trips;
-      routes.set(key, route);
-    }
-  }
-  const byId = new Map(factory.machines.map((item) => [item.id, item]));
-  return [...routes.values()]
-    .map(({ pair, trips }) => ({ a: byId.get(pair[0]), b: byId.get(pair[1]), trips }))
-    .filter(({ a, b }) => a && b);
-}
-
-// 꺾이는 길을 한 칸씩 나눈다. 가운데 좌표를 이름으로 써서 같은 칸을 지나는 길을 알아낸다.
-function splitPath(path) {
-  const parts = [];
-  for (const i of [0, 1]) {
-    const [from, to] = [path[i], path[i + 1]];
-    const length = cellsBetween(from, to);
-    for (let k = 0; k < length; k += 1) {
-      const ratio = (k + 0.5) / length;
-      const col = from.col + (to.col - from.col) * ratio;
-      const row = from.row + (to.row - from.row) * ratio;
-      parts.push({ col, row, key: `${col.toFixed(1)},${row.toFixed(1)}` });
-    }
-  }
-  return parts;
-}
-
-// 두 가지 길 중에서 다른 기계를 덜 지나고, 이미 그린 길과 덜 겹치는 쪽을 고른다.
-function choosePath(a, b, machines, usage) {
-  const options = [
-    [a, { col: b.col, row: a.row }, b],
-    [a, { col: a.col, row: b.row }, b],
+// 화살표 머리. 끝점(x, y)에서 dx, dy 방향을 가리킨다.
+function arrowHead({ x, y, dx, dy }, color) {
+  const [length, half] = [11, 6];
+  const back = { x: x - dx * length, y: y - dy * length };
+  const points = [
+    [x, y],
+    [back.x - dy * half, back.y + dx * half],
+    [back.x + dy * half, back.y - dx * half],
   ];
-  const between = (value, x, y) => value >= Math.min(x, y) && value <= Math.max(x, y);
-  const cost = (path) => {
-    const blocked = machines.filter(
-      (item) =>
-        item !== a &&
-        item !== b &&
-        [0, 1].some(
-          (i) =>
-            between(item.col, path[i].col, path[i + 1].col) && between(item.row, path[i].row, path[i + 1].row),
-        ),
-    ).length;
-    return blocked * 100 + splitPath(path).filter((part) => usage.has(part.key)).length;
-  };
-  return cost(options[1]) < cost(options[0]) ? options[1] : options[0];
+  return s("polygon", { class: "arrow", points: points.map((point) => point.join(",")).join(" "), fill: color });
 }
 
-// 이름표 자리를 찾는다. 다른 이름표나 기계와 겹치지 않고, 이 길만 지나는 칸이 좋다.
-function placeLabel(path, text, taken, usage) {
-  const width = text.length * 8 + 10;
-  const parts = splitPath(path);
-  const cost = (part, index) => {
-    const box = boxOf(part);
-    const hits = taken.filter(
-      (other) => box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top,
-    ).length;
-    return hits * 1000 + (usage.get(part.key) - 1) * 100 + Math.abs(index - (parts.length - 1) / 2);
-  };
-  const boxOf = ({ col, row }) => ({
-    left: center(col) - width / 2,
-    right: center(col) + width / 2,
-    top: center(row) - 10,
-    bottom: center(row) + 10,
-  });
-  const costs = parts.map(cost);
-  const spot = parts[costs.indexOf(Math.min(...costs))];
-  taken.push(boxOf(spot));
-  return { x: center(spot.col), y: center(spot.row), width };
-}
-
-export function drawLayout(factory, insights, onMove) {
+export function drawLayout(factory, insights, { selectedId, onMove }) {
   const width = COLS * CELL;
   const height = ROWS * CELL;
   const svg = s("svg", { viewBox: `0 0 ${width} ${height}`, role: "group", "aria-label": "공장 배치도" });
@@ -101,46 +27,71 @@ export function drawLayout(factory, insights, onMove) {
     svg.append(s("line", { class: "grid", x1: 0, x2: width, y1: row * CELL, y2: row * CELL }));
   }
 
-  const routes = findRoutes(factory).sort((a, b) => b.trips - a.trips);
-  const maxTrips = Math.max(1, ...routes.map((item) => item.trips));
-  const canTravel = factory.speed > 0 && factory.cellMeters >= 0;
-  const taken = factory.machines.map((item) => ({
-    left: item.col * CELL,
-    right: (item.col + 1) * CELL,
-    top: item.row * CELL,
-    bottom: (item.row + 1) * CELL,
-  }));
-  const labels = [];
-  const usage = new Map(); // 칸마다 지나는 길의 수
-  for (const route of routes) {
-    route.path = choosePath(route.a, route.b, factory.machines, usage);
-    for (const { key } of splitPath(route.path)) usage.set(key, (usage.get(key) ?? 0) + 1);
-  }
-  for (const { a, b, trips, path } of routes) {
-    if (cellsBetween(a, b) === 0) continue;
+  const { lines, labels } = planRoutes(factory, selectedId);
+  for (const line of lines) {
     svg.append(
       s(
         "polyline",
         {
           class: "route",
-          points: path.map((point) => `${center(point.col)},${center(point.row)}`).join(" "),
-          "stroke-width": 2 + (trips / maxTrips) * 7,
+          points: line.points.map(({ x, y }) => `${x},${y}`).join(" "),
+          stroke: line.color,
+          "stroke-width": line.width,
         },
-        s("title", {}, `${a.name} ↔ ${b.name}: ${trips}번 이동`),
+        s("title", {}, line.title),
       ),
     );
-    const cells = cellsBetween(a, b);
-    const text = canTravel ? `${cells}칸 · ${formatTime(travelTime(factory, cells))}` : `${cells}칸`;
-    const { x, y, width: labelWidth } = placeLabel(path, text, taken, usage);
-    labels.push(
+  }
+  const visited = factory.types.find((type) => type.id === selectedId)?.steps.map((step) => step.machineId);
+  for (const machine of factory.machines) {
+    const node = drawMachine(svg, factory, machine, insights, onMove);
+    if (visited && !visited.includes(machine.id)) node.classList.add("unused");
+    svg.append(node);
+  }
+  // 화살표와 이름표는 기계에 가려지지 않게 맨 위에 그린다.
+  svg.append(...lines.map((line) => arrowHead(line.arrow, line.color)));
+  for (const { x, y, width: labelWidth, text } of labels) {
+    svg.append(
       s("rect", { class: "route-label", x: x - labelWidth / 2, y: y - 10, width: labelWidth, height: 20, rx: 4 }),
       s("text", { class: "route-text", x, y: y + 4, "text-anchor": "middle" }, text),
     );
   }
-  svg.append(...labels);
-
-  for (const machine of factory.machines) svg.append(drawMachine(svg, factory, machine, insights, onMove));
   $("layout").replaceChildren(svg);
+}
+
+// 배치도 위의 작업별 보기 버튼. 색 안내도 겸한다.
+export function drawRouteFilter(factory, selectedId, onSelect) {
+  const button = (id, label, color) => {
+    const swatch = color ? h("i") : null;
+    if (swatch) swatch.style.background = color;
+    return h(
+      "button",
+      {
+        type: "button",
+        "aria-pressed": String(selectedId === id),
+        onclick: () => {
+          onSelect(id);
+          document.querySelector('#route-filter [aria-pressed="true"]')?.focus();
+        },
+      },
+      swatch,
+      label,
+    );
+  };
+
+  const type = factory.types.find((item) => item.id === selectedId);
+  let summary = "선 색은 작업 종류예요. 작업을 누르면 그 경로만 순서대로 보여요.";
+  if (type) {
+    const names = type.steps.map((step) => factory.machines.find((item) => item.id === step.machineId)?.name ?? "?");
+    const total = legsOf(factory, type).reduce((sum, { a, b }) => sum + travelTime(factory, cellsBetween(a, b)), 0);
+    summary = names.length > 0 ? names.join(" → ") : "라우팅이 아직 없어요";
+    if (names.length > 0 && Number.isFinite(total)) summary += ` · 이동 시간 ${formatTime(total)}`;
+  }
+  $("route-filter").replaceChildren(
+    button(null, "전체", null),
+    ...factory.types.map((item, index) => button(item.id, item.name || "이름 없음", typeColor(index))),
+  );
+  $("route-summary").textContent = summary;
 }
 
 function drawMachine(svg, factory, machine, insights, onMove) {

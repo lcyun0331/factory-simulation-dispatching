@@ -6,7 +6,7 @@ import { $, formatTime, h, hideTooltip } from "./dom.js";
 import { drawGantt } from "./gantt.js";
 import { drawInputs } from "./inputs.js";
 import { drawInsights } from "./insights-panel.js";
-import { drawLayout } from "./layout.js";
+import { drawLayout, drawRouteFilter } from "./layout.js";
 
 const SAVE_KEY = "factory-simulation-v1";
 
@@ -26,6 +26,7 @@ let result = null; // { insights, factory } 마지막으로 끝난 시뮬레이�
 let stale = false;
 let revision = 0; // 입력이 바뀔 때마다 1씩 늘어난다
 let worker = null;
+let selectedId = null; // 배치도에서 경로를 볼 작업. null이면 전체
 
 function showErrors(messages) {
   $("error").hidden = messages.length === 0;
@@ -34,9 +35,17 @@ function showErrors(messages) {
 
 function drawCenter() {
   const current = result && !stale ? result.insights : null;
-  drawLayout(factory, current, (machine, target) => {
-    Object.assign(machine, target);
-    onChange();
+  if (!factory.types.some((type) => type.id === selectedId)) selectedId = null; // 지운 작업이면 전체로
+  drawRouteFilter(factory, selectedId, (id) => {
+    selectedId = id;
+    drawCenter();
+  });
+  drawLayout(factory, current, {
+    selectedId,
+    onMove: (machine, target) => {
+      Object.assign(machine, target);
+      onChange();
+    },
   });
   $("ramp").hidden = current === null;
 

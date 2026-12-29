@@ -1,7 +1,7 @@
 // 왼쪽 입력 화면: 이동, 기계, 작업 종류, 주문
 import { LIMITS } from "../factory.js";
 import { $, h } from "./dom.js";
-import { COLS, ROWS } from "./layout.js";
+import { COLS, ROWS } from "./routes.js";
 
 const newId = (factory) =>
   1 + Math.max(0, ...[...factory.machines, ...factory.types, ...factory.orders].map((item) => item.id));
