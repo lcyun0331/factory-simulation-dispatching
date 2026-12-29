@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>공장 디스패칭 시뮬레이션</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>공장 디스패칭 시뮬레이션</h1>
+    <div class="actions">
+      <label>목표 <select id="goal" autocomplete="off"></select></label>
+      <button id="run" class="primary" type="button">시뮬레이션 시작</button>
+      <button id="toggle" type="button" aria-controls="insights" aria-expanded="false" disabled>인사이트 보기</button>
+    </div>
+  </header>
+
+  <div class="error" id="error" role="alert" hidden></div>
+
+  <main id="workspace">
+    <section class="inputs" id="inputs" aria-label="입력"></section>
+
+    <section class="center" aria-label="공장 배치와 결과">
+      <div class="layout" id="layout"></div>
+      <div class="layout-notes">
+        <strong id="scale"></strong>
+        <span>기계를 끌어서 옮기세요. 선이 굵을수록 많이 오가는 길이에요.</span>
+        <span class="ramp" id="ramp" hidden>한가함 <i></i> 바쁨</span>
+      </div>
+      <div id="gantt" hidden></div>
+    </section>
+
+    <aside class="insights" id="insights" aria-label="인사이트" hidden></aside>
+  </main>
+
+  <div class="tooltip" id="tooltip" hidden></div>
+  <script type="module" src="src/ui/app.js"></script>
+</body>
+</html>
